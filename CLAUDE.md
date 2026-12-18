@@ -311,7 +311,7 @@ Usage: call methods like `twitchAPIClient.deleteMessage()`, `twitchAPIClient.ban
   - `tests/streamStatusPoller.test.js`: confirmation counting, per-channel handling, timer start/stop
   - `tests/logStore.test.js`: `loadPersistedLogs()`, `attachLogPersistence()` hydration/merge order, debounced writes, `flushLogs()`, corrupt file handling
   - `tests/emojiSuggest.test.js`: `shortcodeWords()`, `suggestEmojis()` ranking
-  - `tests/spamGuardService.test.js`: `fingerprintMessage()`, `evaluateHistory()`, `validateSpamGuardConfig()`, `recordMessage()` cooldown, `handleDiscordMessage()` with mocked guild/member (hard rule and risk score alert/auto-mute), `recentContext()`, `handleMuteButton()`, `hasMessageContentIntent()`
+  - `tests/spamGuardService.test.js`: `fingerprintMessage()`, `evaluateHistory()`, `validateSpamGuardConfig()`, `recordMessage()` cooldown, `handleDiscordMessage()` with mocked guild/member (hard rule and risk score alert/auto-mute), `recentContext()`, `hasMessageContentIntent()`
   - `tests/spamGuardActions.test.js`: button row/ID parsing, mute, kick/ban confirmation flow, missing permissions, `pruneUserMessages()`, `channelIdsFromAlert()`
   - `tests/persistentRoles.test.js`: tracked roles, recording holders from role changes, re-applying on rejoin, skipped roles, `syncPersistentRoles()`
   - `tests/userScoreService.test.js`: `scoreMessage()` signals and clamping, `describeContent()`, stored stats (active days, peak expiry, trackingSince, flags, trust, listing)
