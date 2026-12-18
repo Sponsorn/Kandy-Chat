@@ -10,6 +10,8 @@ class BotState extends EventEmitter {
 
     // Clients
     this.discordClient = null;
+    // Whether the Discord app has the Message Content intent (null = unknown)
+    this.discordMessageContentIntent = null;
     this.twitchClient = null;
 
     // Discord channels
@@ -55,7 +57,8 @@ class BotState extends EventEmitter {
     this.runtimeConfig = {
       filters: {},
       subscriptionMessages: {},
-      banSync: {}
+      banSync: {},
+      spamGuard: {}
     };
 
     // Metrics for dashboard
@@ -561,6 +564,9 @@ class BotState extends EventEmitter {
     if (config.banSync) {
       this.runtimeConfig.banSync = { ...config.banSync };
     }
+    if (config.spamGuard) {
+      this.runtimeConfig.spamGuard = { ...config.spamGuard };
+    }
     this.emit("runtimeConfig:updated", { config: this.runtimeConfig });
   }
 
@@ -587,6 +593,36 @@ class BotState extends EventEmitter {
   setBanSyncConfig(config) {
     this.runtimeConfig.banSync = { ...config };
     this.emit("runtimeConfig:updated", { section: "banSync", config: this.runtimeConfig.banSync });
+  }
+
+  /**
+   * Get the Discord spam guard configuration
+   * @returns {Object} Config object; `enabled` is false when nothing is configured
+   */
+  getSpamGuardConfig() {
+    const cfg = this.runtimeConfig.spamGuard || {};
+    return {
+      enabled: cfg.enabled === true,
+      mutedRoleId: cfg.mutedRoleId || null,
+      alertChannelId: cfg.alertChannelId || null,
+      minChannels: Number.isInteger(cfg.minChannels) ? cfg.minChannels : 3,
+      windowSeconds: Number.isInteger(cfg.windowSeconds) ? cfg.windowSeconds : 60,
+      requireIdentical: cfg.requireIdentical !== false,
+      exemptRoleIds: Array.isArray(cfg.exemptRoleIds) ? [...cfg.exemptRoleIds] : [],
+      ignoredChannelIds: Array.isArray(cfg.ignoredChannelIds) ? [...cfg.ignoredChannelIds] : []
+    };
+  }
+
+  /**
+   * Replace the spam guard configuration at runtime
+   * @param {Object} config - Validated spam guard config
+   */
+  setSpamGuardConfig(config) {
+    this.runtimeConfig.spamGuard = { ...config };
+    this.emit("runtimeConfig:updated", {
+      section: "spamGuard",
+      config: this.runtimeConfig.spamGuard
+    });
   }
 
   /**

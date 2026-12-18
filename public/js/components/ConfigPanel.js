@@ -396,6 +396,300 @@ function AutoBanSection() {
   `;
 }
 
+function SelectRow({ label, description, value, onChange, options, disabled, emptyLabel }) {
+  return html`
+    <div
+      style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--border-color); gap: 1rem;"
+    >
+      <div>
+        <span>${label}</span>
+        <p style="color: var(--text-secondary); font-size: 0.85rem; margin: 0.25rem 0 0 0;">
+          ${description}
+        </p>
+      </div>
+      <select
+        value=${value || ""}
+        onChange=${(e) => onChange(e.target.value || null)}
+        disabled=${disabled}
+        class="form-input"
+        style="min-width: 180px;"
+      >
+        <option value="">${emptyLabel}</option>
+        ${options.map((o) => html`<option value=${o.id}>${o.name}</option>`)}
+        ${value &&
+        !options.some((o) => o.id === value) &&
+        html`<option value=${value}>Unknown (${value})</option>`}
+      </select>
+    </div>
+  `;
+}
+
+function NumberRow({ label, description, value, onChange, min, max, disabled }) {
+  return html`
+    <div
+      style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--border-color); gap: 1rem;"
+    >
+      <div>
+        <span>${label}</span>
+        <p style="color: var(--text-secondary); font-size: 0.85rem; margin: 0.25rem 0 0 0;">
+          ${description}
+        </p>
+      </div>
+      <input
+        type="number"
+        class="form-input"
+        style="width: 90px;"
+        min=${min}
+        max=${max}
+        value=${value}
+        onInput=${(e) => onChange(parseInt(e.target.value, 10))}
+        disabled=${disabled}
+      />
+    </div>
+  `;
+}
+
+function CheckboxList({ label, description, options, selected, onChange, disabled, prefix = "" }) {
+  const toggle = (id, checked) => {
+    const next = checked ? [...selected, id] : selected.filter((s) => s !== id);
+    onChange([...new Set(next)]);
+  };
+  return html`
+    <details style="padding: 0.75rem 0; border-bottom: 1px solid var(--border-color);">
+      <summary style="cursor: pointer;">
+        ${label} <span class="text-muted">(${selected.length} selected)</span>
+      </summary>
+      <p style="color: var(--text-secondary); font-size: 0.85rem; margin: 0.25rem 0 0.5rem 0;">
+        ${description}
+      </p>
+      <div style="max-height: 220px; overflow-y: auto;">
+        ${options.map(
+          (o) => html`
+            <label
+              style="display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0; cursor: ${disabled
+                ? "not-allowed"
+                : "pointer"};"
+            >
+              <input
+                type="checkbox"
+                checked=${selected.includes(o.id)}
+                onChange=${(e) => toggle(o.id, e.target.checked)}
+                disabled=${disabled}
+              />
+              ${prefix}${o.name}
+            </label>
+          `
+        )}
+      </div>
+    </details>
+  `;
+}
+
+function SpamGuardSection() {
+  const [data, setData] = useState(null);
+  const [edited, setEdited] = useState(null);
+  const [hasChanges, setHasChanges] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+  const isAdmin = canAdmin.value;
+
+  const load = useCallback(async () => {
+    try {
+      const result = await config.getSpamGuard();
+      setData(result);
+      setEdited({ ...result.config });
+      setHasChanges(false);
+    } catch (err) {
+      setMessage({ type: "error", text: `Failed to load spam guard settings: ${err.message}` });
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const handler = () => load();
+    window.addEventListener("app:config-update", handler);
+    return () => window.removeEventListener("app:config-update", handler);
+  }, [load]);
+
+  const update = (patch) => {
+    setEdited((prev) => ({ ...prev, ...patch }));
+    setHasChanges(true);
+    setMessage(null);
+  };
+
+  const save = async () => {
+    if (!isAdmin || !hasChanges) return;
+    try {
+      setSaving(true);
+      setMessage(null);
+      const result = await config.updateSpamGuard(edited);
+      setMessage({ type: "success", text: result.message || "Spam guard settings saved" });
+      await load();
+    } catch (err) {
+      setMessage({ type: "error", text: `Failed to save: ${err.message}` });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!data || !edited) {
+    return html`<${ConfigSection} title="Discord Spam Guard" badge="Loading...">
+      <p style="color: var(--text-secondary);">${message?.text || "Loading..."}</p>
+    </${ConfigSection}>`;
+  }
+
+  const { roles = [], channels = [], status = {} } = data;
+  const warnings = [];
+  if (!status.guildFound) {
+    warnings.push(
+      "The bot could not find its Discord server. Set DISCORD_GUILD_ID in .env if the bot is in more than one server."
+    );
+  }
+  if (!status.messageContentIntent) {
+    warnings.push(
+      "The Message Content intent is not enabled for the bot (Discord Developer Portal -> Bot -> Privileged Gateway Intents). Without it the bot cannot see message text or attachments, so it can only count how many channels a user posted in. Enable it and restart the bot."
+    );
+  }
+  if (status.roleProblem) warnings.push(status.roleProblem);
+
+  const summary = data.config.enabled
+    ? `Active in ${status.guildName || "unknown server"}: ${data.config.minChannels}+ channels within ${data.config.windowSeconds}s`
+    : "Inactive";
+
+  return html`
+    <${ConfigSection} title="Discord Spam Guard" badge=${isAdmin ? "Editable" : "View only"}>
+      <p style="color: var(--text-secondary); font-size: 0.9rem; margin: 0 0 0.5rem 0;">
+        Watches the Discord server for a user posting the same message (text, images, stickers) in
+        several channels in a short time, gives them the muted role and posts an alert.
+        Moderators, admins and members with Manage Messages are never flagged.
+      </p>
+      <p style="color: var(--text-muted); font-size: 0.8rem; margin: 0 0 0.5rem 0;">${summary}</p>
+      ${warnings.map(
+        (w) =>
+          html`<p style="color: var(--warning, #f59e0b); font-size: 0.85rem; margin: 0 0 0.5rem 0;">
+            ${w}
+          </p>`
+      )}
+      ${
+        message &&
+        html`<p
+          style="color: ${message.type === "error"
+            ? "var(--error-color)"
+            : "var(--success, #22c55e)"}; margin-bottom: 0.5rem;"
+        >
+          ${message.text}
+        </p>`
+      }
+
+      <${ToggleSwitch}
+        label="Enable Spam Guard"
+        description="Mute users who post the same message across channels"
+        checked=${edited.enabled}
+        onChange=${(v) => update({ enabled: v })}
+        disabled=${!isAdmin}
+      />
+      <${SelectRow}
+        label="Muted role"
+        description="Role given to a flagged user. It must be below the bot's highest role."
+        value=${edited.mutedRoleId}
+        onChange=${(v) => update({ mutedRoleId: v })}
+        options=${roles}
+        disabled=${!isAdmin}
+        emptyLabel="Not set"
+      />
+      <${SelectRow}
+        label="Alert channel"
+        description="Where the bot posts what it found, with a button to remove the role"
+        value=${edited.alertChannelId}
+        onChange=${(v) => update({ alertChannelId: v })}
+        options=${channels.map((c) => ({ id: c.id, name: `#${c.name}` }))}
+        disabled=${!isAdmin}
+        emptyLabel="No alert"
+      />
+      <${NumberRow}
+        label="Channels"
+        description="Flag a user once they post in this many different channels..."
+        value=${edited.minChannels}
+        onChange=${(v) => update({ minChannels: v })}
+        min=${2}
+        max=${20}
+        disabled=${!isAdmin}
+      />
+      <${NumberRow}
+        label="Time window (seconds)"
+        description="...within this many seconds"
+        value=${edited.windowSeconds}
+        onChange=${(v) => update({ windowSeconds: v })}
+        min=${5}
+        max=${3600}
+        disabled=${!isAdmin}
+      />
+      <${ToggleSwitch}
+        label="Require identical messages"
+        description="Only count messages with the same text and attachments (file name and size). Off: any messages in that many channels count."
+        checked=${edited.requireIdentical}
+        onChange=${(v) => update({ requireIdentical: v })}
+        disabled=${!isAdmin}
+      />
+      <${CheckboxList}
+        label="Exempt roles"
+        description="Members with any of these roles are never flagged"
+        options=${roles}
+        selected=${edited.exemptRoleIds || []}
+        onChange=${(v) => update({ exemptRoleIds: v })}
+        disabled=${!isAdmin}
+      />
+      <${CheckboxList}
+        label="Ignored channels"
+        description="Messages in these channels are not counted"
+        options=${channels}
+        selected=${edited.ignoredChannelIds || []}
+        onChange=${(v) => update({ ignoredChannelIds: v })}
+        disabled=${!isAdmin}
+        prefix="#"
+      />
+
+      ${
+        isAdmin &&
+        hasChanges &&
+        html`
+          <div style="margin-top: 1rem; display: flex; gap: 0.5rem;">
+            <button
+              onClick=${save}
+              disabled=${saving}
+              style=${{
+                padding: "0.5rem 1rem",
+                backgroundColor: "var(--accent-primary)",
+                color: "white",
+                border: "none",
+                borderRadius: "4px",
+                cursor: saving ? "not-allowed" : "pointer",
+                opacity: saving ? 0.7 : 1
+              }}
+            >
+              ${saving ? "Saving..." : "Save Spam Guard Settings"}
+            </button>
+            <button
+              onClick=${load}
+              disabled=${saving}
+              style=${{
+                padding: "0.5rem 1rem",
+                backgroundColor: "var(--bg-tertiary)",
+                color: "var(--text-primary)",
+                border: "1px solid var(--border-color)",
+                borderRadius: "4px",
+                cursor: saving ? "not-allowed" : "pointer"
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        `
+      }
+    </${ConfigSection}>
+  `;
+}
+
 function BanSyncSection() {
   const [data, setData] = useState(null);
   const [edited, setEdited] = useState(null);
@@ -878,6 +1172,8 @@ export function ConfigPanel() {
       <${AutoBanSection} />
 
       <${BanSyncSection} />
+
+      <${SpamGuardSection} />
 
       <${ConfigSection} title="Subscription Messages" badge=${isAdmin ? "Editable" : "View only"}>
         <h4 style="color: var(--text-primary); margin: 0 0 0.75rem 0; font-size: 1rem;">

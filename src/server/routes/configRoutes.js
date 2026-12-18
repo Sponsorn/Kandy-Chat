@@ -17,6 +17,10 @@ import {
   getTrackedBanCount
 } from "../../services/banSyncService.js";
 import {
+  validateSpamGuardConfig,
+  describeGuild as describeSpamGuardGuild
+} from "../../services/spamGuardService.js";
+import {
   loadAutoBanRules,
   addAutoBanRule,
   updateAutoBanRule,
@@ -351,6 +355,52 @@ export function createConfigRoutes(options = {}) {
     } catch (error) {
       console.error("Failed to update ban sync settings:", error);
       res.status(500).json({ error: "Failed to update ban sync settings" });
+    }
+  });
+
+  /**
+   * GET /api/spam-guard - Discord spam guard settings plus the guild's roles and channels
+   * (requires moderator)
+   */
+  router.get("/api/spam-guard", requireAuth(Permissions.MODERATOR), (req, res) => {
+    const current = botState.getSpamGuardConfig();
+    res.json({ config: current, ...describeSpamGuardGuild(current) });
+  });
+
+  /**
+   * PUT /api/spam-guard - Update Discord spam guard settings (requires admin)
+   * Body: { enabled, mutedRoleId, alertChannelId, minChannels, windowSeconds, requireIdentical,
+   *         exemptRoleIds, ignoredChannelIds }
+   */
+  router.put("/api/spam-guard", requireAuth(Permissions.ADMIN), async (req, res) => {
+    const { config: validated, errors } = validateSpamGuardConfig(req.body);
+    if (errors.length) {
+      return res.status(400).json({ error: errors.join("; "), errors });
+    }
+
+    try {
+      await updateConfigSection("spamGuard", validated);
+      botState.setSpamGuardConfig(validated);
+
+      const actor = req.session?.user?.username || "unknown";
+      botState.recordAuditEvent(
+        "config_update",
+        actor,
+        { section: "spamGuard", changes: validated },
+        "dashboard"
+      );
+
+      const { status } = describeSpamGuardGuild(validated);
+      const warning =
+        validated.enabled && status.roleProblem ? ` (warning: ${status.roleProblem})` : "";
+      res.json({
+        success: true,
+        message: `Spam guard ${validated.enabled ? "enabled" : "disabled"}${warning}`,
+        config: validated
+      });
+    } catch (error) {
+      console.error("Failed to update spam guard settings:", error);
+      res.status(500).json({ error: "Failed to update spam guard settings" });
     }
   });
 

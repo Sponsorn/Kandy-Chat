@@ -159,6 +159,31 @@ main channel (for example `kandyland`) is banned in the other channels too (for 
 - "Announce in Discord" posts a `[SYSTEM]` line in the relay channel of the source channel each
   time a ban is mirrored. Mirrored actions also appear in the dashboard Mod Log with source "Bot".
 
+## Discord spam guard
+
+Catches the usual compromised-account pattern in the Discord server: one account drops the same
+message (often just an image) into every channel it can see within a minute. The bot gives that
+account a muted role and posts an alert.
+
+- Configure it in the dashboard under Settings -> Discord Spam Guard (admin): enable it, pick the
+  muted role and the alert channel, and set how many different channels (default 3) within how
+  many seconds (default 60) count as spam. Settings live in `data/config.json`, no restart needed.
+- "Require identical messages" (default on) only counts messages with the same text and
+  attachments (file name and size) and stickers. Turned off, any messages in that many channels
+  count.
+- Moderators, admins (`MOD_ROLE_ID`, `ADMIN_ROLE_ID`, Administrator), members with Manage Messages,
+  bots and members with an exempt role are never flagged. Ignored channels are not counted.
+- The alert lists the channels, attachments, text and links to the messages, and has a "Remove
+  muted role" button for moderators in case of a false positive. Mutes and unmutes show up in the
+  dashboard Mod Log.
+- Discord setup: the bot needs Manage Roles, and its own role must sit above the muted role. To
+  compare message contents it needs the privileged **Message Content** intent (Developer Portal ->
+  Bot -> Privileged Gateway Intents). The bot checks this at startup and only requests the intent
+  when it is enabled, so it never fails to connect; without it, detection falls back to counting
+  channels. Restart the bot after enabling the intent. The muted role itself must deny Send
+  Messages (and Add Reactions etc.) in your channel permissions; the bot only assigns it.
+- If the bot is in more than one server, set `DISCORD_GUILD_ID` to choose which one is watched.
+
 ## Slash commands
 
 Slash commands are registered per guild using a deploy script.

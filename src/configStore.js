@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_BAN_SYNC_CONFIG } from "./services/banSyncService.js";
+import { DEFAULT_SPAM_GUARD_CONFIG } from "./services/spamGuardService.js";
 
 const storeDir = join(process.cwd(), "data");
 const storePath = join(storeDir, "config.json");
@@ -35,7 +36,9 @@ const DEFAULT_CONFIG = {
     debug: false
   },
   // Mirror bans from one channel to others (managed from the dashboard)
-  banSync: { ...DEFAULT_BAN_SYNC_CONFIG }
+  banSync: { ...DEFAULT_BAN_SYNC_CONFIG },
+  // Mute Discord users who post the same message across channels (managed from the dashboard)
+  spamGuard: { ...DEFAULT_SPAM_GUARD_CONFIG, exemptRoleIds: [], ignoredChannelIds: [] }
 };
 
 /**

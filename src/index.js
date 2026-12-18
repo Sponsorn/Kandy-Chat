@@ -27,6 +27,7 @@ import { ensureSubscriptions, readEventSubConfig } from "./services/eventSubMana
 import { TwitchAPIClient } from "./api/TwitchAPIClient.js";
 import botState from "./state/BotState.js";
 import { setupDiscordHandlers } from "./handlers/discordHandlers.js";
+import { hasMessageContentIntent } from "./utils/discordIntents.js";
 import { connectTwitch } from "./handlers/twitchHandlers.js";
 import {
   relaySystemMessage,
@@ -102,12 +103,26 @@ const credentials = {
   clientSecret: TWITCH_CLIENT_SECRET
 };
 
+// The spam guard reads guild messages. Message Content is privileged: only request it when the
+// Discord app has it enabled, otherwise the gateway would refuse the connection.
+const messageContentIntent = await hasMessageContentIntent(DISCORD_TOKEN);
+botState.discordMessageContentIntent = messageContentIntent;
+if (!messageContentIntent) {
+  console.warn(
+    messageContentIntent === null
+      ? "[SpamGuard] Could not check the Message Content intent; connecting without it"
+      : "[SpamGuard] Message Content intent is not enabled in the Discord Developer Portal; the spam guard can only count channels, not compare messages"
+  );
+}
+
 // Initialize Discord client
 const discordClient = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessageReactions,
-    GatewayIntentBits.GuildMembers
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+    ...(messageContentIntent ? [GatewayIntentBits.MessageContent] : [])
   ],
   partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User]
 });

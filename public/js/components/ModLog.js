@@ -8,7 +8,9 @@ const ACTION_LABELS = {
   timeout: { label: "Timeout", color: "var(--info)" },
   ban: { label: "Ban", color: "var(--error)" },
   unban: { label: "Unban", color: "var(--success, #22c55e)" },
-  warn: { label: "Warn", color: "#f59e0b" }
+  warn: { label: "Warn", color: "#f59e0b" },
+  mute: { label: "Mute", color: "var(--error)" },
+  unmute: { label: "Unmute", color: "var(--success, #22c55e)" }
 };
 
 const SOURCE_LABELS = {
@@ -66,8 +68,14 @@ function ModLogEntry({ action }) {
         </div>
         <div class="modlog-details">
           <strong>${action.moderator}</strong>
-          ${" "}${action.action === "delete" ? "deleted message from" : `${action.action}ed`}${" "}
+          ${" "}${action.action === "delete"
+            ? "deleted message from"
+            : action.action === "mute" || action.action === "unmute"
+              ? `${action.action}d`
+              : `${action.action}ed`}${" "}
           <strong>${action.target}</strong>
+          ${action.details?.platform === "discord" &&
+          html` <span class="text-muted"> on Discord</span> `}
           ${action.details?.channel && html` <span> in ${action.details.channel}</span> `}
           ${action.details?.sourceChannel &&
           html` <span class="text-muted"> (mirrored from ${action.details.sourceChannel})</span> `}

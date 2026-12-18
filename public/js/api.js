@@ -166,6 +166,14 @@ export const config = {
 
   async updateBanSync(settings) {
     return request("PUT", "/api/ban-sync", settings);
+  },
+
+  async getSpamGuard() {
+    return request("GET", "/api/spam-guard");
+  },
+
+  async updateSpamGuard(settings) {
+    return request("PUT", "/api/spam-guard", settings);
   }
 };
 

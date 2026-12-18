@@ -3,6 +3,11 @@ import { handleSlashCommand } from "../commands/commandRegistry.js";
 import { hasPrivilegedRole } from "../utils/permissions.js";
 import { buildDisabledV2Message, buildUnbannedV2Message } from "../services/messageBuilder.js";
 import { noteBanAttribution, mirrorUnban } from "../services/banSyncService.js";
+import {
+  handleDiscordMessage,
+  handleUnmuteButton,
+  UNMUTE_BUTTON_PREFIX
+} from "../services/spamGuardService.js";
 
 /**
  * Resolve which moderation action to take based on reaction emoji
@@ -409,6 +414,11 @@ async function handleUnbanInteraction(interaction, twitchAPIClient) {
  * Handle slash command interaction
  */
 export async function handleInteraction(interaction, dependencies) {
+  if (interaction.isButton() && interaction.customId.startsWith(UNMUTE_BUTTON_PREFIX)) {
+    await handleUnmuteButton(interaction);
+    return;
+  }
+
   if (interaction.isButton() && interaction.customId === "mod-unban") {
     await handleUnbanInteraction(interaction, dependencies.twitchAPIClient);
     return;
@@ -431,6 +441,12 @@ export async function handleInteraction(interaction, dependencies) {
 export function setupDiscordHandlers(client, twitchAPIClient, dependencies) {
   client.on("messageReactionAdd", (reaction, user) => {
     handleReactionAdd(reaction, user, twitchAPIClient);
+  });
+
+  client.on("messageCreate", (message) => {
+    handleDiscordMessage(message).catch((error) =>
+      console.error("[SpamGuard] Failed to handle message:", error)
+    );
   });
 
   client.on("interactionCreate", (interaction) => {

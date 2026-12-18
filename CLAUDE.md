@@ -105,6 +105,14 @@ No build step — code runs directly via Node.js ESM modules.
 - Unbans: bot-performed ones (Unban button in `discordHandlers.js`) mirror immediately. IRC has no unban notice, so `src/index.js` keeps an EventSub `channel.moderate` v2 subscription for the source channel with the bot (`TWITCH_USERNAME`) as moderator (via `ensureSubscriptions({ moderation })`, re-reconciled when the ban sync config changes) and routes its notifications to `handleModerationEvent()`, which calls `mirrorUnban()`. Every mirrored ban is tracked in `data/ban-sync-state.json` (`banSyncStore.js`, hydrated at startup) and `mirrorUnban()` only lifts tracked targets, so targets that were already banned independently stay banned
 - Routes: `GET/PUT /api/ban-sync` in `configRoutes.js`; runtime copy in `BotState.getBanSyncConfig()` / `setBanSyncConfig()`
 
+#### [src/services/spamGuardService.js](src/services/spamGuardService.js)
+- Discord spam guard, configured from the dashboard (Settings -> Discord Spam Guard) and stored in `data/config.json` under `spamGuard` (`enabled`, `mutedRoleId`, `alertChannelId`, `minChannels`, `windowSeconds`, `requireIdentical`, `exemptRoleIds`, `ignoredChannelIds`)
+- `handleDiscordMessage()` runs on every `messageCreate` (wired in `discordHandlers.js`); keeps a per-user in-memory history of recent messages and flags a user once one fingerprint (text + attachment name/size + stickers, `fingerprintMessage()`) appears in `minChannels` different channels within `windowSeconds`. Flagged users get the muted role, a Mod Log entry (action `mute`, moderator `SpamGuard`) and an alert in the alert channel with a "Remove muted role" button (`spamguard-unmute:<userId>`, handled by `handleUnmuteButton()`); then a 10 minute cooldown per user
+- Privileged members (`hasPrivilegedRole()`), Manage Messages holders, bots, webhooks and exempt roles are skipped. Only the guild from `resolveGuild()` is watched (`DISCORD_GUILD_ID`, else the relay channel's guild, else the only guild)
+- Message Content is privileged: `src/utils/discordIntents.js` asks Discord (`GET /applications/@me` flags) before login and `src/index.js` only adds the intent when enabled (`botState.discordMessageContentIntent`). Without it, fingerprints are null and `evaluateHistory()` falls back to counting distinct channels
+- `evaluateHistory()` and `validateSpamGuardConfig()` are pure (unit tested); `describeGuild()` feeds the dashboard role/channel dropdowns and warnings
+- Routes: `GET/PUT /api/spam-guard` in `configRoutes.js`; runtime copy in `BotState.getSpamGuardConfig()` / `setSpamGuardConfig()`
+
 #### [src/services/eventSubManager.js](src/services/eventSubManager.js)
 - Lists, creates and deletes EventSub webhook subscriptions with an app access token
 - `ensureSubscriptions()` reconciles registered subscriptions with the required set (stream.online, stream.offline, channel.raid per `EVENTSUB_BROADCASTER`, plus channel.moderate v2 for the ban sync source channel as the bot's moderator account): removes revoked/duplicate ones and channel.moderate ones no longer needed, creates missing ones. A refused channel.moderate create (missing scopes) is logged and does not block the others
@@ -147,7 +155,7 @@ No build step — code runs directly via Node.js ESM modules.
   - `app.js`: Main app component, routing, WebSocket connection
   - `state.js`: Global signals (botStatus, metrics, user, etc.) and WebSocket message handler
   - `api.js`: REST API wrapper functions
-  - `components/`: StatusCard, ConfigPanel (filters, auto-ban rules, ban sync, sub messages), BlacklistEditor, AuditLog, etc.
+  - `components/`: StatusCard, ConfigPanel (filters, auto-ban rules, ban sync, Discord spam guard, sub messages), BlacklistEditor, AuditLog, etc.
   - The live chat feed lives on the Dashboard home page (`ChannelColumn` per channel, fed by `chat:message` events). The old "Chat Monitor" page was removed: it only received relay metadata without message text
 
 ### Moderation Features
@@ -284,6 +292,7 @@ Usage: call methods like `twitchAPIClient.deleteMessage()`, `twitchAPIClient.ban
   - `tests/streamStatusPoller.test.js`: confirmation counting, per-channel handling, timer start/stop
   - `tests/logStore.test.js`: `loadPersistedLogs()`, `attachLogPersistence()` hydration/merge order, debounced writes, `flushLogs()`, corrupt file handling
   - `tests/emojiSuggest.test.js`: `shortcodeWords()`, `suggestEmojis()` ranking
+  - `tests/spamGuardService.test.js`: `fingerprintMessage()`, `evaluateHistory()`, `validateSpamGuardConfig()`, `recordMessage()` cooldown, `handleDiscordMessage()` with mocked guild/member, `hasMessageContentIntent()`
   - `tests/banSyncService.test.js`: `planBanMirror()`, `validateBanSyncConfig()`, `renderBanReason()`, attribution, `mirrorBan()` / `mirrorUnban()` / `handleModerationEvent()` with a mocked API client
 
 ## YouTube Relay (`youtube-relay/`)
