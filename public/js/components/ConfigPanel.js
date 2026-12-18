@@ -485,6 +485,11 @@ function CheckboxList({ label, description, options, selected, onChange, disable
   `;
 }
 
+function formatSeconds(sec) {
+  if (sec % 86400 === 0) return `${sec / 86400} day${sec === 86400 ? "" : "s"}`;
+  return `${sec / 3600} hour${sec === 3600 ? "" : "s"}`;
+}
+
 const SIGNAL_LABELS = {
   accountUnder7Days: "Account less than 7 days old",
   accountUnder30Days: "Account less than 30 days old",
@@ -714,6 +719,51 @@ function SpamGuardSection() {
           </details>
         `
       }
+
+      <div style="padding: 0.75rem 0 0 0;">
+        <h4 style="color: var(--text-primary); margin: 0; font-size: 1rem;">Alert buttons</h4>
+        <p style="color: var(--text-secondary); font-size: 0.85rem; margin: 0.25rem 0 0 0;">
+          Every alert has Mute / Remove muted role, Delete messages (the user's recent messages in
+          the channels they posted in during the last 24 hours), Kick and Ban. Kick and Ban ask
+          for confirmation. The bot needs Manage Messages, Kick Members and Ban Members.
+        </p>
+      </div>
+      <${SelectRow}
+        label="Ban also deletes messages from the last"
+        description="How much of the user's message history Discord removes when banning"
+        value=${String(edited.banDeleteMessageSeconds ?? 3600)}
+        onChange=${(v) => update({ banDeleteMessageSeconds: Number(v || 0) })}
+        options=${(data.banDeleteOptions || [0, 3600, 86400, 604800])
+          .filter((sec) => sec > 0)
+          .map((sec) => ({ id: String(sec), name: formatSeconds(sec) }))}
+        disabled=${!isAdmin}
+        emptyLabel="Nothing"
+      />
+
+      <div style="padding: 0.75rem 0 0 0;">
+        <h4 style="color: var(--text-primary); margin: 0; font-size: 1rem;">Persistent roles</h4>
+        <p style="color: var(--text-secondary); font-size: 0.85rem; margin: 0.25rem 0 0 0;">
+          Members who leave while holding one of these roles get it back when they rejoin, so
+          leaving doesn't remove a mute. Works even with the spam guard switched off. Rejoins are
+          posted in the alert channel.
+          ${` ${data.persistentRoleHolders || 0} member(s) currently remembered.`}
+        </p>
+      </div>
+      <${ToggleSwitch}
+        label="Keep the muted role on rejoin"
+        description="Give the muted role back to muted members who leave and rejoin"
+        checked=${edited.persistMutedRole}
+        onChange=${(v) => update({ persistMutedRole: v })}
+        disabled=${!isAdmin}
+      />
+      <${CheckboxList}
+        label="Other persistent roles"
+        description="Also give these roles back on rejoin (the bot's role must be above them)"
+        options=${roles.filter((r) => r.id !== edited.mutedRoleId)}
+        selected=${edited.persistentRoleIds || []}
+        onChange=${(v) => update({ persistentRoleIds: v })}
+        disabled=${!isAdmin}
+      />
 
       <${CheckboxList}
         label="Exempt roles"

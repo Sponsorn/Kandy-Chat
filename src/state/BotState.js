@@ -613,7 +613,12 @@ class BotState extends EventEmitter {
       scoringEnabled: cfg.scoringEnabled === true,
       scoreAlertThreshold: Number.isInteger(cfg.scoreAlertThreshold) ? cfg.scoreAlertThreshold : 60,
       scoreAutoMute: cfg.scoreAutoMute === true,
-      scoreMuteThreshold: Number.isInteger(cfg.scoreMuteThreshold) ? cfg.scoreMuteThreshold : 85
+      scoreMuteThreshold: Number.isInteger(cfg.scoreMuteThreshold) ? cfg.scoreMuteThreshold : 85,
+      banDeleteMessageSeconds: Number.isInteger(cfg.banDeleteMessageSeconds)
+        ? cfg.banDeleteMessageSeconds
+        : 3600,
+      persistMutedRole: cfg.persistMutedRole !== false,
+      persistentRoleIds: Array.isArray(cfg.persistentRoleIds) ? [...cfg.persistentRoleIds] : []
     };
   }
 

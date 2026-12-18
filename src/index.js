@@ -29,6 +29,7 @@ import botState from "./state/BotState.js";
 import { setupDiscordHandlers } from "./handlers/discordHandlers.js";
 import { hasMessageContentIntent } from "./utils/discordIntents.js";
 import { loadAndHydrateUserStats, flushUserStatsSync } from "./services/userScoreService.js";
+import { loadAndHydratePersistentRoles, syncPersistentRoles } from "./services/persistentRoles.js";
 import { connectTwitch } from "./handlers/twitchHandlers.js";
 import {
   relaySystemMessage,
@@ -272,11 +273,29 @@ async function start() {
     console.warn("[SpamGuard] Failed to load user scores:", error.message);
   }
   process.on("exit", flushUserStatsSync);
+  try {
+    await loadAndHydratePersistentRoles();
+  } catch (error) {
+    console.warn("[PersistentRoles] Failed to load:", error.message);
+  }
   await discordClient.login(DISCORD_TOKEN);
   await hydrateBlacklist();
   await hydrateRuntimeConfig();
   await hydrateAutoBanRules();
   await hydrateBanSyncState();
+
+  // Persistent roles: scan members once Discord is ready and whenever the roles change
+  const runPersistentRoleSync = (why) =>
+    syncPersistentRoles(discordClient)
+      .then((result) => {
+        if (result) console.log(`[PersistentRoles] Synced (${why}): ${result.holders} member(s)`);
+      })
+      .catch((error) => console.warn("[PersistentRoles] Sync failed:", error.message));
+  if (discordClient.isReady()) runPersistentRoleSync("startup");
+  else discordClient.once("ready", () => runPersistentRoleSync("startup"));
+  botState.on("runtimeConfig:updated", (data) => {
+    if (data?.section === "spamGuard") runPersistentRoleSync("settings changed");
+  });
 
   // Wire chat messages to persistent storage
   botState.on("chat:message", (messageData) => {

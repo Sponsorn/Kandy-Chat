@@ -17,7 +17,6 @@ import {
   recordMessage,
   resetSpamGuardState,
   handleDiscordMessage,
-  handleMuteButton,
   recentContext,
   UNMUTE_BUTTON_PREFIX,
   MUTE_BUTTON_PREFIX
@@ -124,6 +123,19 @@ describe("validateSpamGuardConfig", () => {
     });
     expect(out).toBeNull();
     expect(errors).toHaveLength(4);
+  });
+
+  it("checks the ban message deletion and persistent roles", () => {
+    expect(validateSpamGuardConfig({ banDeleteMessageSeconds: 3600 }).config).toMatchObject({
+      banDeleteMessageSeconds: 3600,
+      persistMutedRole: true,
+      persistentRoleIds: []
+    });
+    const { errors } = validateSpamGuardConfig({
+      banDeleteMessageSeconds: 5,
+      persistentRoleIds: ["nope"]
+    });
+    expect(errors).toHaveLength(2);
   });
 
   it("allows saving a disabled, empty config", () => {
@@ -256,7 +268,10 @@ describe("handleDiscordMessage", () => {
     }
     expect(member.roles.add).not.toHaveBeenCalled();
     expect(alertChannel.send.mock.calls[0][0].content).toMatch(/Manage Roles/);
-    expect(alertChannel.send.mock.calls[0][0].components).toEqual([]);
+    // The role failed, so the alert offers Mute rather than Remove muted role
+    expect(alertChannel.send.mock.calls[0][0].components[0].components[0].data.custom_id).toBe(
+      `${MUTE_BUTTON_PREFIX}${member.id}`
+    );
     expect(botState.modActions[0]).toMatchObject({ action: "mute", status: "failed" });
   });
 
@@ -375,33 +390,5 @@ describe("risk score in handleDiscordMessage", () => {
     expect(alertChannel.send).not.toHaveBeenCalled();
     // ...but activity is still collected
     expect(getUserStats(member.id).messages).toBe(2);
-  });
-});
-
-describe("handleMuteButton", () => {
-  it("mutes the member and swaps in the unmute button", async () => {
-    const { guild } = makeGuild();
-    const target = makeMember(guild);
-    const mod = { permissions: { has: () => true }, roles: { cache: new Map() } };
-    guild.members.fetch = vi.fn(async (id) => (id === "mod" ? mod : target));
-    botState.setSpamGuardConfig({ ...config });
-
-    const interaction = {
-      customId: `${MUTE_BUTTON_PREFIX}${target.id}`,
-      guild,
-      user: { id: "mod", username: "modname" },
-      message: { content: "alert" },
-      reply: vi.fn(),
-      update: vi.fn(async () => {})
-    };
-    await handleMuteButton(interaction);
-
-    expect(target.roles.add).toHaveBeenCalledWith(ROLE, expect.stringContaining("modname"));
-    const update = interaction.update.mock.calls[0][0];
-    expect(update.content).toContain("Muted by **modname**");
-    expect(update.components[0].components[0].data.custom_id).toBe(
-      `${UNMUTE_BUTTON_PREFIX}${target.id}`
-    );
-    expect(botState.modActions[0]).toMatchObject({ action: "mute", moderator: "modname" });
   });
 });

@@ -3,13 +3,10 @@ import { handleSlashCommand } from "../commands/commandRegistry.js";
 import { hasPrivilegedRole } from "../utils/permissions.js";
 import { buildDisabledV2Message, buildUnbannedV2Message } from "../services/messageBuilder.js";
 import { noteBanAttribution, mirrorUnban } from "../services/banSyncService.js";
-import {
-  handleDiscordMessage,
-  handleUnmuteButton,
-  handleMuteButton,
-  UNMUTE_BUTTON_PREFIX,
-  MUTE_BUTTON_PREFIX
-} from "../services/spamGuardService.js";
+import { handleDiscordMessage } from "../services/spamGuardService.js";
+import { handleSpamGuardButton } from "../services/spamGuardActions.js";
+import { handleMemberUpdate, handleMemberAdd } from "../services/persistentRoles.js";
+import { BUTTON_PREFIX as SPAM_GUARD_BUTTON_PREFIX } from "../services/spamGuardButtons.js";
 
 /**
  * Resolve which moderation action to take based on reaction emoji
@@ -416,13 +413,8 @@ async function handleUnbanInteraction(interaction, twitchAPIClient) {
  * Handle slash command interaction
  */
 export async function handleInteraction(interaction, dependencies) {
-  if (interaction.isButton() && interaction.customId.startsWith(UNMUTE_BUTTON_PREFIX)) {
-    await handleUnmuteButton(interaction);
-    return;
-  }
-
-  if (interaction.isButton() && interaction.customId.startsWith(MUTE_BUTTON_PREFIX)) {
-    await handleMuteButton(interaction);
+  if (interaction.isButton() && interaction.customId.startsWith(SPAM_GUARD_BUTTON_PREFIX)) {
+    await handleSpamGuardButton(interaction);
     return;
   }
 
@@ -448,6 +440,15 @@ export async function handleInteraction(interaction, dependencies) {
 export function setupDiscordHandlers(client, twitchAPIClient, dependencies) {
   client.on("messageReactionAdd", (reaction, user) => {
     handleReactionAdd(reaction, user, twitchAPIClient);
+  });
+
+  client.on("guildMemberUpdate", (_oldMember, newMember) => handleMemberUpdate(newMember));
+  // An update for a member that wasn't cached arrives as guildMemberAvailable
+  client.on("guildMemberAvailable", (member) => handleMemberUpdate(member));
+  client.on("guildMemberAdd", (member) => {
+    handleMemberAdd(member).catch((error) =>
+      console.error("[PersistentRoles] Failed to handle rejoin:", error)
+    );
   });
 
   client.on("messageCreate", (message) => {

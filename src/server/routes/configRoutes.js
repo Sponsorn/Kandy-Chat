@@ -18,8 +18,10 @@ import {
 } from "../../services/banSyncService.js";
 import {
   validateSpamGuardConfig,
-  describeGuild as describeSpamGuardGuild
+  describeGuild as describeSpamGuardGuild,
+  BAN_DELETE_OPTIONS
 } from "../../services/spamGuardService.js";
+import { getPersistentRoleHolders } from "../../services/persistentRoles.js";
 import {
   SCORE_WEIGHTS,
   listUserStats,
@@ -374,7 +376,9 @@ export function createConfigRoutes(options = {}) {
       config: current,
       ...describeSpamGuardGuild(current),
       scoreWeights: SCORE_WEIGHTS,
-      trackedUsers: getUserCount()
+      trackedUsers: getUserCount(),
+      banDeleteOptions: BAN_DELETE_OPTIONS,
+      persistentRoleHolders: getPersistentRoleHolders().length
     });
   });
 

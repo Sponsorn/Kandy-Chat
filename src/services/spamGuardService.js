@@ -1,10 +1,5 @@
-import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ChannelType,
-  PermissionsBitField
-} from "discord.js";
+import { ChannelType, PermissionsBitField } from "discord.js";
+import { buildActionRow } from "./spamGuardButtons.js";
 import botState from "../state/BotState.js";
 import { hasPrivilegedRole } from "../utils/permissions.js";
 import {
@@ -50,12 +45,17 @@ export const DEFAULT_SPAM_GUARD_CONFIG = Object.freeze({
   scoringEnabled: false,
   scoreAlertThreshold: 60,
   scoreAutoMute: false,
-  scoreMuteThreshold: 85
+  scoreMuteThreshold: 85,
+  banDeleteMessageSeconds: 3600,
+  persistMutedRole: true,
+  persistentRoleIds: []
 });
 
 export const SPAM_GUARD_ACTOR = "SpamGuard";
-export const UNMUTE_BUTTON_PREFIX = "spamguard-unmute:";
-export const MUTE_BUTTON_PREFIX = "spamguard-mute:";
+export { MUTE_BUTTON_PREFIX, UNMUTE_BUTTON_PREFIX } from "./spamGuardButtons.js";
+
+/** Allowed values for how much message history the Ban button deletes. */
+export const BAN_DELETE_OPTIONS = [0, 3600, 6 * 3600, 24 * 3600, 3 * 24 * 3600, 7 * 24 * 3600];
 
 const LIMITS = {
   minChannels: { min: 2, max: 20 },
@@ -196,6 +196,17 @@ export function validateSpamGuardConfig(input) {
     )
   };
 
+  const banDelete =
+    input.banDeleteMessageSeconds === undefined
+      ? d.banDeleteMessageSeconds
+      : Number(input.banDeleteMessageSeconds);
+  if (!BAN_DELETE_OPTIONS.includes(banDelete)) {
+    errors.push(`banDeleteMessageSeconds must be one of ${BAN_DELETE_OPTIONS.join(", ")}`);
+  }
+  config.banDeleteMessageSeconds = banDelete;
+  config.persistMutedRole = bool("persistMutedRole");
+  config.persistentRoleIds = idList(input.persistentRoleIds, "persistentRoleIds", errors);
+
   if (
     config.scoreAlertThreshold !== null &&
     config.scoreMuteThreshold !== null &&
@@ -217,12 +228,47 @@ const histories = new Map();
 const actedOn = new Map();
 // userId -> timestamp of the last "suspicious" alert about them
 const alertedAt = new Map();
+// userId -> Map(channelId -> last message timestamp), for the "Delete messages" button
+const userChannels = new Map();
+const CHANNEL_MEMORY_MS = 24 * 60 * 60 * 1000;
 
 /** Tests only: forget all tracked users. */
 export function resetSpamGuardState() {
   histories.clear();
   actedOn.clear();
   alertedAt.clear();
+  userChannels.clear();
+}
+
+/** Stop acting on `userId` for the cooldown (after a manual mute, kick or ban). */
+export function markActedOn(userId, now = Date.now()) {
+  actedOn.set(userId, now);
+  histories.delete(userId);
+}
+
+function noteChannel(userId, channelId, now) {
+  let channels = userChannels.get(userId);
+  if (!channels) {
+    channels = new Map();
+    userChannels.set(userId, channels);
+    if (userChannels.size > MAX_TRACKED_USERS) {
+      userChannels.delete(userChannels.keys().next().value);
+    }
+  }
+  channels.set(channelId, now);
+}
+
+/**
+ * Channels `userId` posted in within the last 24 hours (newest first).
+ * @returns {string[]}
+ */
+export function getRecentChannelIds(userId, now = Date.now()) {
+  const channels = userChannels.get(userId);
+  if (!channels) return [];
+  for (const [id, ts] of channels) {
+    if (now - ts > CHANNEL_MEMORY_MS) channels.delete(id);
+  }
+  return [...channels.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }
 
 function inCooldown(map, userId, now) {
@@ -331,26 +377,6 @@ export function roleProblem(guild, roleId) {
   return null;
 }
 
-function buildUnmuteRow(userId, disabled = false) {
-  return new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`${UNMUTE_BUTTON_PREFIX}${userId}`)
-      .setLabel("Remove muted role")
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(disabled)
-  );
-}
-
-function buildMuteRow(userId, disabled = false) {
-  return new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`${MUTE_BUTTON_PREFIX}${userId}`)
-      .setLabel("Mute")
-      .setStyle(ButtonStyle.Danger)
-      .setDisabled(disabled)
-  );
-}
-
 /**
  * Build the alert text for a detection. Exported for tests.
  */
@@ -383,9 +409,9 @@ export function buildAlertText({ member, detection, config, roleResult, scoreInf
 }
 
 /**
- * @param {"mute"|"unmute"|null} button - Which button to attach
+ * @param {boolean} muted - Whether the user has the muted role now (picks Mute vs Remove)
  */
-async function postAlert(guild, config, text, userId, button) {
+async function postAlert(guild, config, text, userId, muted) {
   const channelId = config.alertChannelId;
   if (!channelId) return;
   try {
@@ -396,12 +422,7 @@ async function postAlert(guild, config, text, userId, button) {
     }
     await channel.send({
       content: text,
-      components:
-        button === "unmute"
-          ? [buildUnmuteRow(userId)]
-          : button === "mute"
-            ? [buildMuteRow(userId)]
-            : [],
+      components: [buildActionRow(userId, { muted })],
       allowedMentions: { parse: [] }
     });
   } catch (error) {
@@ -429,6 +450,7 @@ export async function handleDiscordMessage(message) {
   if (!member || isExempt(member, config)) return;
   if (member.roles.cache.has(config.mutedRoleId)) return;
 
+  noteChannel(message.author.id, message.channelId, message.createdTimestamp || Date.now());
   const attachments = [...(message.attachments?.values?.() ?? [])];
   const entry = {
     userId: message.author.id,
@@ -491,7 +513,7 @@ export async function handleDiscordMessage(message) {
       config,
       buildSuspiciousAlertText({ member, entry, score, reasons }),
       member.id,
-      "mute"
+      false
     );
   }
 }
@@ -499,7 +521,7 @@ export async function handleDiscordMessage(message) {
 /**
  * Give `member` the muted role and log it. Returns { ok, error }.
  */
-async function applyMute(member, config, { reason, channel, summary, moderator, source }) {
+export async function applyMute(member, config, { reason, channel, summary, moderator, source }) {
   const guild = member.guild;
   const username = member.user.tag ?? member.user.username;
   let roleResult = { ok: true };
@@ -559,7 +581,7 @@ async function actOnSpammer(member, detection, config, scoreInfo) {
     config,
     buildAlertText({ member, detection, config, roleResult, scoreInfo }),
     member.id,
-    roleResult.ok ? "unmute" : null
+    roleResult.ok
   );
 }
 
@@ -578,7 +600,7 @@ async function muteForScore(member, entry, config, scoreInfo) {
       ? `Score is at or above ${config.scoreMuteThreshold}: added muted role <@&${config.mutedRoleId}>.`
       : `Could not add muted role: ${roleResult.error}`
   ].join("\n");
-  await postAlert(member.guild, config, text, member.id, roleResult.ok ? "unmute" : "mute");
+  await postAlert(member.guild, config, text, member.id, roleResult.ok);
 }
 
 export function formatReasons(reasons) {
@@ -605,129 +627,6 @@ export function buildSuspiciousAlertText({ member, entry, score, reasons }) {
     `Message: https://discord.com/channels/${member.guild.id}/${entry.channelId}/${entry.messageId}`
   );
   return lines.join("\n");
-}
-
-/**
- * Handle the "Remove muted role" button on an alert.
- * @param {import("discord.js").ButtonInteraction} interaction
- */
-export async function handleUnmuteButton(interaction) {
-  const userId = interaction.customId.slice(UNMUTE_BUTTON_PREFIX.length);
-  const guild = interaction.guild;
-  if (!guild || !SNOWFLAKE.test(userId)) return;
-
-  let moderator;
-  try {
-    moderator = await guild.members.fetch(interaction.user.id);
-  } catch {
-    return;
-  }
-  if (!hasPrivilegedRole(moderator)) {
-    await interaction.reply({ content: "You don't have permission to do that.", ephemeral: true });
-    return;
-  }
-
-  const { mutedRoleId } = botState.getSpamGuardConfig();
-  let target = null;
-  let error = null;
-  try {
-    target = await guild.members.fetch(userId);
-    if (mutedRoleId) {
-      await target.roles.remove(mutedRoleId, `Spam guard: unmuted by ${interaction.user.username}`);
-    }
-  } catch (err) {
-    error = err.message;
-  }
-
-  const targetName = target?.user?.tag ?? target?.user?.username ?? userId;
-  botState.recordModerationAction(
-    "unmute",
-    interaction.user.username,
-    targetName,
-    { platform: "discord", userId },
-    "discord",
-    error ? "failed" : "success",
-    error
-  );
-
-  if (error) {
-    await interaction.reply({
-      content: `Failed to remove the muted role: ${error}`,
-      ephemeral: true
-    });
-    return;
-  }
-
-  try {
-    await interaction.update({
-      content: `${interaction.message.content}\nMuted role removed by **${interaction.user.username}**.`,
-      components: [buildUnmuteRow(userId, true)],
-      allowedMentions: { parse: [] }
-    });
-  } catch (err) {
-    console.warn("[SpamGuard] Failed to update alert message:", err.message);
-  }
-}
-
-/**
- * Handle the "Mute" button on a suspicious-user alert.
- * @param {import("discord.js").ButtonInteraction} interaction
- */
-export async function handleMuteButton(interaction) {
-  const userId = interaction.customId.slice(MUTE_BUTTON_PREFIX.length);
-  const guild = interaction.guild;
-  if (!guild || !SNOWFLAKE.test(userId)) return;
-
-  let moderator;
-  try {
-    moderator = await guild.members.fetch(interaction.user.id);
-  } catch {
-    return;
-  }
-  if (!hasPrivilegedRole(moderator)) {
-    await interaction.reply({ content: "You don't have permission to do that.", ephemeral: true });
-    return;
-  }
-
-  const config = botState.getSpamGuardConfig();
-  if (!config.mutedRoleId) {
-    await interaction.reply({ content: "No muted role is configured.", ephemeral: true });
-    return;
-  }
-
-  let target;
-  try {
-    target = await guild.members.fetch(userId);
-  } catch (err) {
-    await interaction.reply({
-      content: `Could not find that member: ${err.message}`,
-      ephemeral: true
-    });
-    return;
-  }
-
-  const result = await applyMute(target, config, {
-    reason: `Spam guard: muted by ${interaction.user.username}`,
-    channel: null,
-    summary: null,
-    moderator: interaction.user.username,
-    source: "discord"
-  });
-  if (!result.ok) {
-    await interaction.reply({ content: `Failed to mute: ${result.error}`, ephemeral: true });
-    return;
-  }
-  actedOn.set(userId, Date.now());
-
-  try {
-    await interaction.update({
-      content: `${interaction.message.content}\nMuted by **${interaction.user.username}**.`,
-      components: [buildUnmuteRow(userId)],
-      allowedMentions: { parse: [] }
-    });
-  } catch (err) {
-    console.warn("[SpamGuard] Failed to update alert message:", err.message);
-  }
 }
 
 /**

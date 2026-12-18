@@ -38,7 +38,12 @@ const DEFAULT_CONFIG = {
   // Mirror bans from one channel to others (managed from the dashboard)
   banSync: { ...DEFAULT_BAN_SYNC_CONFIG },
   // Mute Discord users who post the same message across channels (managed from the dashboard)
-  spamGuard: { ...DEFAULT_SPAM_GUARD_CONFIG, exemptRoleIds: [], ignoredChannelIds: [] }
+  spamGuard: {
+    ...DEFAULT_SPAM_GUARD_CONFIG,
+    exemptRoleIds: [],
+    ignoredChannelIds: [],
+    persistentRoleIds: []
+  }
 };
 
 /**

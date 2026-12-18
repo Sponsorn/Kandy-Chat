@@ -10,7 +10,23 @@ const ACTION_LABELS = {
   unban: { label: "Unban", color: "var(--success, #22c55e)" },
   warn: { label: "Warn", color: "#f59e0b" },
   mute: { label: "Mute", color: "var(--error)" },
-  unmute: { label: "Unmute", color: "var(--success, #22c55e)" }
+  unmute: { label: "Unmute", color: "var(--success, #22c55e)" },
+  kick: { label: "Kick", color: "var(--error)" },
+  prune: { label: "Delete messages", color: "var(--warning)" },
+  roles_restored: { label: "Roles re-applied", color: "var(--info)" }
+};
+
+const ACTION_VERBS = {
+  delete: "deleted message from",
+  ban: "banned",
+  unban: "unbanned",
+  timeout: "timed out",
+  warn: "warned",
+  mute: "muted",
+  unmute: "unmuted",
+  kick: "kicked",
+  prune: "deleted messages from",
+  roles_restored: "re-applied roles to"
 };
 
 const SOURCE_LABELS = {
@@ -68,11 +84,7 @@ function ModLogEntry({ action }) {
         </div>
         <div class="modlog-details">
           <strong>${action.moderator}</strong>
-          ${" "}${action.action === "delete"
-            ? "deleted message from"
-            : action.action === "mute" || action.action === "unmute"
-              ? `${action.action}d`
-              : `${action.action}ed`}${" "}
+          ${" "}${ACTION_VERBS[action.action] || `${action.action}ed`}${" "}
           <strong>${action.target}</strong>
           ${action.details?.platform === "discord" &&
           html` <span class="text-muted"> on Discord</span> `}

@@ -184,6 +184,32 @@ account a muted role and posts an alert.
   Messages (and Add Reactions etc.) in your channel permissions; the bot only assigns it.
 - If the bot is in more than one server, set `DISCORD_GUILD_ID` to choose which one is watched.
 
+### Alert buttons
+
+Every spam guard alert has a row of buttons for moderators (`MOD_ROLE_ID`, `ADMIN_ROLE_ID`,
+Administrator):
+
+- **Mute** / **Remove muted role**, depending on whether the user is muted.
+- **Delete messages**: removes the user's recent messages (last 100 per channel, newer than 14
+  days) in every channel the bot saw them post in during the last 24 hours, plus the channels
+  linked in the alert.
+- **Kick** and **Ban**: ask for confirmation in a reply only the moderator sees. Ban also deletes
+  the user's messages from the last hour by default (Settings -> Discord Spam Guard -> "Ban also
+  deletes messages from the last", from nothing to 7 days).
+
+The alert is updated with who did what, and every action lands in the Mod Log. The bot needs
+Manage Messages and Read Message History (Delete messages), Kick Members and Ban Members, and its
+role must be above the user's highest role.
+
+### Persistent roles
+
+A muted member who leaves and rejoins gets the muted role back automatically, and a notice is
+posted in the alert channel. Under Settings -> Discord Spam Guard -> Persistent roles you can
+switch this off for the muted role and pick other roles to keep the same way. The bot learns who
+holds these roles from role changes and from a full member scan at startup and after every
+settings change, and remembers them in `data/persistent-roles.json`. This works even with the spam
+guard itself switched off.
+
 ### Risk score
 
 On top of the channel rule, every message gets a risk score from 0 to 100, so the bot can react
