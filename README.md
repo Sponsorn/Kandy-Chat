@@ -184,6 +184,33 @@ account a muted role and posts an alert.
   Messages (and Add Reactions etc.) in your channel permissions; the bot only assigns it.
 - If the bot is in more than one server, set `DISCORD_GUILD_ID` to choose which one is watched.
 
+### Risk score
+
+On top of the channel rule, every message gets a risk score from 0 to 100, so the bot can react
+at the second channel instead of the third. Each signal adds or removes points, and the alerts and
+the dashboard show which ones fired:
+
+- Account: account younger than 7 / 30 days, joined the server less than 1 / 7 days ago, default
+  avatar, no roles.
+- History (kept per user in `data/user-scores.json`): regulars (10+ / 50+ messages over several
+  days) lose points; an account that comes back after 30+ days of silence, or was muted by the
+  spam guard before, gains points. Members the bot has never seen post only count as "silent"
+  once the bot has been collecting for 30 days.
+- Behavior: attachments with no text, Discord invite links, other links, `@everyone`/`@here`, the
+  same content already posted in another channel within the window, posting in 3+ channels
+  within 30 seconds.
+
+The exact points are listed under Settings -> Discord Spam Guard -> Points per signal. With "Use
+risk score" on, a message at or above the alert threshold (default 60) posts a "suspicious" alert
+with a Mute button (once per user per 10 minutes). With "Auto-mute on high score" on, a message at
+or above the mute threshold (default 85) mutes straight away. An image with no text posted in a
+second channel scores about 60-75 for an established account, and more for a new one.
+
+The Discord Users page (moderators) lists everyone the bot has seen post, highest score of the
+last 7 days first, with the reasons and their activity. "Trust" marks a user as never scored.
+Activity is collected whenever the spam guard is enabled, even with the score switched off, so
+the history builds up before you turn alerts on.
+
 ## Slash commands
 
 Slash commands are registered per guild using a deploy script.

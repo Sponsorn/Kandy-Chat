@@ -609,7 +609,11 @@ class BotState extends EventEmitter {
       windowSeconds: Number.isInteger(cfg.windowSeconds) ? cfg.windowSeconds : 60,
       requireIdentical: cfg.requireIdentical !== false,
       exemptRoleIds: Array.isArray(cfg.exemptRoleIds) ? [...cfg.exemptRoleIds] : [],
-      ignoredChannelIds: Array.isArray(cfg.ignoredChannelIds) ? [...cfg.ignoredChannelIds] : []
+      ignoredChannelIds: Array.isArray(cfg.ignoredChannelIds) ? [...cfg.ignoredChannelIds] : [],
+      scoringEnabled: cfg.scoringEnabled === true,
+      scoreAlertThreshold: Number.isInteger(cfg.scoreAlertThreshold) ? cfg.scoreAlertThreshold : 60,
+      scoreAutoMute: cfg.scoreAutoMute === true,
+      scoreMuteThreshold: Number.isInteger(cfg.scoreMuteThreshold) ? cfg.scoreMuteThreshold : 85
     };
   }
 

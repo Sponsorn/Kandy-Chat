@@ -485,6 +485,27 @@ function CheckboxList({ label, description, options, selected, onChange, disable
   `;
 }
 
+const SIGNAL_LABELS = {
+  accountUnder7Days: "Account less than 7 days old",
+  accountUnder30Days: "Account less than 30 days old",
+  joinedUnder1Day: "Joined the server less than a day ago",
+  joinedUnder7Days: "Joined the server less than 7 days ago",
+  defaultAvatar: "Default avatar",
+  noRoles: "No roles",
+  firstMessageNewMember: "First message seen from a member who joined within 30 days",
+  unseenFor30Days: "Back after 30+ days of silence",
+  regular: "Regular (50+ messages on 5+ days)",
+  occasional: "Occasional (10+ messages on 2+ days)",
+  attachmentsOnly: "Attachments with no text",
+  inviteLink: "Discord invite link",
+  link: "Other link",
+  everyoneMention: "Tried @everyone/@here",
+  sameContentElsewhere: "Same content already in another channel",
+  sameContentTwoMoreChannels: "Same content in 2+ other channels (extra)",
+  channelHopping: "Posted in 3+ channels within 30 seconds",
+  previouslyFlagged: "Muted by the spam guard before"
+};
+
 function SpamGuardSection() {
   const [data, setData] = useState(null);
   const [edited, setEdited] = useState(null);
@@ -631,6 +652,69 @@ function SpamGuardSection() {
         onChange=${(v) => update({ requireIdentical: v })}
         disabled=${!isAdmin}
       />
+      <div style="padding: 0.75rem 0 0 0;">
+        <h4 style="color: var(--text-primary); margin: 0; font-size: 1rem;">Risk score</h4>
+        <p style="color: var(--text-secondary); font-size: 0.85rem; margin: 0.25rem 0 0 0;">
+          Scores every message 0-100 from the account (age, join date, avatar, roles), what the
+          bot has seen from it before (regulars score lower, accounts back after a long silence
+          higher) and what it is doing (image with no text, invite links, @everyone, the same
+          content in another channel, channel hopping). Lets the bot react before the channel
+          limit above is reached. Scores are listed on the Discord Users page; activity is
+          collected while the spam guard is on, even with the score switched off.
+          ${data.trackedUsers ? ` ${data.trackedUsers} users tracked so far.` : ""}
+        </p>
+      </div>
+      <${ToggleSwitch}
+        label="Use risk score"
+        description="Post a suspicious-user alert (with a Mute button) when a message scores high"
+        checked=${edited.scoringEnabled}
+        onChange=${(v) => update({ scoringEnabled: v })}
+        disabled=${!isAdmin}
+      />
+      <${NumberRow}
+        label="Alert threshold"
+        description="Post an alert at this score or higher (once per user per 10 minutes)"
+        value=${edited.scoreAlertThreshold}
+        onChange=${(v) => update({ scoreAlertThreshold: v })}
+        min=${10}
+        max=${100}
+        disabled=${!isAdmin}
+      />
+      <${ToggleSwitch}
+        label="Auto-mute on high score"
+        description="Give the muted role straight away when a message reaches the mute threshold"
+        checked=${edited.scoreAutoMute}
+        onChange=${(v) => update({ scoreAutoMute: v })}
+        disabled=${!isAdmin}
+      />
+      <${NumberRow}
+        label="Mute threshold"
+        description="Score that triggers the auto-mute (must be at least the alert threshold)"
+        value=${edited.scoreMuteThreshold}
+        onChange=${(v) => update({ scoreMuteThreshold: v })}
+        min=${10}
+        max=${100}
+        disabled=${!isAdmin}
+      />
+      ${
+        data.scoreWeights &&
+        html`
+          <details style="padding: 0.75rem 0; border-bottom: 1px solid var(--border-color);">
+            <summary style="cursor: pointer;">Points per signal</summary>
+            <div
+              style="display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 1rem; font-size: 0.85rem; margin-top: 0.5rem;"
+            >
+              ${Object.entries(data.scoreWeights).map(
+                ([key, points]) => html`
+                  <span class="text-muted">${SIGNAL_LABELS[key] || key}</span>
+                  <span>${points > 0 ? "+" : ""}${points}</span>
+                `
+              )}
+            </div>
+          </details>
+        `
+      }
+
       <${CheckboxList}
         label="Exempt roles"
         description="Members with any of these roles are never flagged"

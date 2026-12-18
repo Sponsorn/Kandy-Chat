@@ -59,6 +59,7 @@ function Sidebar() {
           <${NavLink} href="/modlog" icon="📋" requireMod>Mod Log<//>
           <${NavLink} href="/blacklist" icon="🚫" requireMod>Blacklist<//>
           <${NavLink} href="/emoji-mappings" icon="🔄" requireMod>Emoji Mappings<//>
+          <${NavLink} href="/discord-users" icon="🛡️" requireMod>Discord Users<//>
           <${NavLink} href="/settings" icon="⚙️" requireMod>Settings<//>
           <${NavLink} href="/control" icon="🎛️" requireAdmin>Control Panel<//>
           <${NavLink} href="/audit" icon="📜" requireAdmin>Audit Log<//>

@@ -18,6 +18,7 @@ import { AuditLog } from "./components/AuditLog.js";
 import { ChannelColumn } from "./components/ChannelColumn.js";
 import { IgnoredUsersEditor } from "./components/IgnoredUsersEditor.js";
 import { BotLog } from "./components/BotLog.js";
+import { DiscordUsers } from "./components/DiscordUsers.js";
 
 // Utility to format channel display name
 function formatChannelName(channel) {
@@ -127,6 +128,24 @@ function EmojiMappingsPage() {
   `;
 }
 
+function DiscordUsersPage() {
+  if (!canModerate.value) {
+    return html`
+      <div class="alert alert-error">You don't have permission to view this page.</div>
+    `;
+  }
+
+  return html`
+    <div>
+      <header class="page-header">
+        <h1 class="page-title">Discord Users</h1>
+        <p class="page-subtitle">Spam guard risk scores</p>
+      </header>
+      <${DiscordUsers} />
+    </div>
+  `;
+}
+
 function SettingsPage() {
   if (!canModerate.value) {
     return html`
@@ -223,6 +242,8 @@ function Router({ route }) {
       return html`<${BlacklistPage} />`;
     case "/emoji-mappings":
       return html`<${EmojiMappingsPage} />`;
+    case "/discord-users":
+      return html`<${DiscordUsersPage} />`;
     case "/settings":
       return html`<${SettingsPage} />`;
     case "/control":

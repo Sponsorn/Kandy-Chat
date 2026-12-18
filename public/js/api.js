@@ -174,6 +174,17 @@ export const config = {
 
   async updateSpamGuard(settings) {
     return request("PUT", "/api/spam-guard", settings);
+  },
+
+  async getSpamGuardUsers(search = "", limit = 100) {
+    const params = new URLSearchParams({ search, limit: String(limit) });
+    return request("GET", `/api/spam-guard/users?${params}`);
+  },
+
+  async setSpamGuardTrusted(userId, trusted) {
+    return request("PUT", `/api/spam-guard/users/${encodeURIComponent(userId)}/trusted`, {
+      trusted
+    });
   }
 };
 

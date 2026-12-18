@@ -11,7 +11,8 @@ const ACTION_LABELS = {
   blacklist_add: { label: "Blacklist Add", icon: "➕", color: "var(--text-muted)" },
   blacklist_remove: { label: "Blacklist Remove", icon: "➖", color: "var(--text-muted)" },
   blacklist_import: { label: "Blacklist Import", icon: "📥", color: "var(--info)" },
-  blacklist_export: { label: "Blacklist Export", icon: "📤", color: "var(--info)" }
+  blacklist_export: { label: "Blacklist Export", icon: "📤", color: "var(--info)" },
+  spam_guard_trust: { label: "Spam Guard Trust", icon: "🛡️", color: "var(--info)" }
 };
 
 function formatTimestamp(ts) {

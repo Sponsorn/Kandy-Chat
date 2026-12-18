@@ -28,6 +28,7 @@ import { TwitchAPIClient } from "./api/TwitchAPIClient.js";
 import botState from "./state/BotState.js";
 import { setupDiscordHandlers } from "./handlers/discordHandlers.js";
 import { hasMessageContentIntent } from "./utils/discordIntents.js";
+import { loadAndHydrateUserStats, flushUserStatsSync } from "./services/userScoreService.js";
 import { connectTwitch } from "./handlers/twitchHandlers.js";
 import {
   relaySystemMessage,
@@ -263,6 +264,14 @@ setupDiscordHandlers(discordClient, twitchAPIClient, {
 
 // Main startup
 async function start() {
+  // Load before login so no message is scored against an empty history
+  try {
+    const scoredUsers = await loadAndHydrateUserStats();
+    if (scoredUsers) console.log(`[SpamGuard] Loaded activity for ${scoredUsers} Discord users`);
+  } catch (error) {
+    console.warn("[SpamGuard] Failed to load user scores:", error.message);
+  }
+  process.on("exit", flushUserStatsSync);
   await discordClient.login(DISCORD_TOKEN);
   await hydrateBlacklist();
   await hydrateRuntimeConfig();

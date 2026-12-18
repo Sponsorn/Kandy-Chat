@@ -21,6 +21,12 @@ import {
   describeGuild as describeSpamGuardGuild
 } from "../../services/spamGuardService.js";
 import {
+  SCORE_WEIGHTS,
+  listUserStats,
+  setTrusted,
+  getUserCount
+} from "../../services/userScoreService.js";
+import {
   loadAutoBanRules,
   addAutoBanRule,
   updateAutoBanRule,
@@ -364,8 +370,48 @@ export function createConfigRoutes(options = {}) {
    */
   router.get("/api/spam-guard", requireAuth(Permissions.MODERATOR), (req, res) => {
     const current = botState.getSpamGuardConfig();
-    res.json({ config: current, ...describeSpamGuardGuild(current) });
+    res.json({
+      config: current,
+      ...describeSpamGuardGuild(current),
+      scoreWeights: SCORE_WEIGHTS,
+      trackedUsers: getUserCount()
+    });
   });
+
+  /**
+   * GET /api/spam-guard/users?search=&limit= - Discord users with their risk scores, highest
+   * recent peak first (requires moderator)
+   */
+  router.get("/api/spam-guard/users", requireAuth(Permissions.MODERATOR), (req, res) => {
+    const search = typeof req.query.search === "string" ? req.query.search.slice(0, 100) : "";
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 100));
+    res.json({ users: listUserStats({ search, limit }), total: getUserCount() });
+  });
+
+  /**
+   * PUT /api/spam-guard/users/:userId/trusted - Mark a user trusted (never scored) or not
+   * (requires moderator). Body: { trusted: boolean }
+   */
+  router.put(
+    "/api/spam-guard/users/:userId/trusted",
+    requireAuth(Permissions.MODERATOR),
+    (req, res) => {
+      if (typeof req.body?.trusted !== "boolean") {
+        return res.status(400).json({ error: "trusted must be a boolean" });
+      }
+      const updated = setTrusted(req.params.userId, req.body.trusted);
+      if (!updated) return res.status(404).json({ error: "Unknown user" });
+
+      const actor = req.session?.user?.username || "unknown";
+      botState.recordAuditEvent(
+        "spam_guard_trust",
+        actor,
+        { userId: updated.userId, username: updated.username, trusted: updated.trusted },
+        "dashboard"
+      );
+      res.json({ success: true, user: updated });
+    }
+  );
 
   /**
    * PUT /api/spam-guard - Update Discord spam guard settings (requires admin)

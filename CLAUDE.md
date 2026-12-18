@@ -111,7 +111,13 @@ No build step — code runs directly via Node.js ESM modules.
 - Privileged members (`hasPrivilegedRole()`), Manage Messages holders, bots, webhooks and exempt roles are skipped. Only the guild from `resolveGuild()` is watched (`DISCORD_GUILD_ID`, else the relay channel's guild, else the only guild)
 - Message Content is privileged: `src/utils/discordIntents.js` asks Discord (`GET /applications/@me` flags) before login and `src/index.js` only adds the intent when enabled (`botState.discordMessageContentIntent`). Without it, fingerprints are null and `evaluateHistory()` falls back to counting distinct channels
 - `evaluateHistory()` and `validateSpamGuardConfig()` are pure (unit tested); `describeGuild()` feeds the dashboard role/channel dropdowns and warnings
-- Routes: `GET/PUT /api/spam-guard` in `configRoutes.js`; runtime copy in `BotState.getSpamGuardConfig()` / `setSpamGuardConfig()`
+- Risk score (`scoringEnabled`, `scoreAlertThreshold`, `scoreAutoMute`, `scoreMuteThreshold`): every message is scored by `userScoreService.scoreMessage()` before the hard rule runs, using `recentContext()` (same content in other channels within the window, channels posted in within 30s). At the alert threshold the bot posts a "suspicious" alert with a Mute button (`spamguard-mute:<userId>`, `handleMuteButton()`), once per user per 10 minutes; with auto-mute on, the mute threshold mutes directly. Activity is recorded whenever the spam guard is enabled, even with scoring off
+- Routes: `GET/PUT /api/spam-guard`, `GET /api/spam-guard/users`, `PUT /api/spam-guard/users/:userId/trusted` in `configRoutes.js`; runtime copy in `BotState.getSpamGuardConfig()` / `setSpamGuardConfig()`
+
+#### [src/services/userScoreService.js](src/services/userScoreService.js)
+- `scoreMessage()` is pure (unit tested): 0-100 from account signals (account age, join age, default avatar, no roles), stored history (regulars subtract, 30+ days silent / previously flagged add; "never seen" only counts once tracking has run 30 days, `getTrackingSince()`) and behavior (attachments without text, invite/link, @everyone, same content elsewhere, channel hopping). Weights in `SCORE_WEIGHTS`; every fired signal is returned as a `{ label, points }` reason. Manually trusted users score 0
+- Per-user stats (`messages`, `activeDays`, `lastSeen`, `flags`, `trusted`, last/peak score and reasons; peak expires after 7 days) live in memory and in `data/user-scores.json` (`userScoreStore.js`, debounced atomic writes, mode 0600, sync flush on process exit, max 20000 users). Loaded in `src/index.js` before Discord login
+- Dashboard page: Discord Users (`public/js/components/DiscordUsers.js`, route `/discord-users`)
 
 #### [src/services/eventSubManager.js](src/services/eventSubManager.js)
 - Lists, creates and deletes EventSub webhook subscriptions with an app access token
@@ -252,6 +258,7 @@ Critical dependencies between env vars:
 - `data/emoji-unmapped.json`: Shortcodes seen in YouTube chat with no mapping, with count, last seen, a sample message and the emoji's image URL when YouTube sent one (written by youtube-relay, read by the dashboard's Emoji Mappings page via `GET /api/emoji-mappings/unmapped`; entries disappear once mapped). The page shows the image and up to three suggested Unicode emojis per entry (`public/js/emojiSuggest.js` matches the shortcode's words against Emojibase labels/tags, dataset fetched from jsdelivr on demand); clicking one maps it
 - `data/bot-log.json`, `data/audit-log.json`, `data/mod-log.json`: The dashboard's Bot Log, Audit Log and Mod Log (last 500 entries each), written by `logStore.js` with debounced atomic writes (mode 0600) and flushed on exit/SIGTERM/SIGINT; hydrated into `BotState` at startup so the dashboard log pages survive restarts
 - `data/sessions.json`: Dashboard sessions (user profile, roles, permission level; no tokens), written by `sessionManager.js`
+- `data/user-scores.json`: Per-Discord-user activity and risk scores for the spam guard (written by `userScoreStore.js`)
 - `data/ban-sync-state.json`: Bans the ban sync mirrored (login, source, targets), so an unban only lifts those; written by `banSyncStore.js`
 - `data/stream-status.json`: Per-channel live status (written by main bot on EventSub events, at startup, and by the Helix status poller; read by youtube-relay)
 
@@ -292,7 +299,8 @@ Usage: call methods like `twitchAPIClient.deleteMessage()`, `twitchAPIClient.ban
   - `tests/streamStatusPoller.test.js`: confirmation counting, per-channel handling, timer start/stop
   - `tests/logStore.test.js`: `loadPersistedLogs()`, `attachLogPersistence()` hydration/merge order, debounced writes, `flushLogs()`, corrupt file handling
   - `tests/emojiSuggest.test.js`: `shortcodeWords()`, `suggestEmojis()` ranking
-  - `tests/spamGuardService.test.js`: `fingerprintMessage()`, `evaluateHistory()`, `validateSpamGuardConfig()`, `recordMessage()` cooldown, `handleDiscordMessage()` with mocked guild/member, `hasMessageContentIntent()`
+  - `tests/spamGuardService.test.js`: `fingerprintMessage()`, `evaluateHistory()`, `validateSpamGuardConfig()`, `recordMessage()` cooldown, `handleDiscordMessage()` with mocked guild/member (hard rule and risk score alert/auto-mute), `recentContext()`, `handleMuteButton()`, `hasMessageContentIntent()`
+  - `tests/userScoreService.test.js`: `scoreMessage()` signals and clamping, `describeContent()`, stored stats (active days, peak expiry, trackingSince, flags, trust, listing)
   - `tests/banSyncService.test.js`: `planBanMirror()`, `validateBanSyncConfig()`, `renderBanReason()`, attribution, `mirrorBan()` / `mirrorUnban()` / `handleModerationEvent()` with a mocked API client
 
 ## YouTube Relay (`youtube-relay/`)

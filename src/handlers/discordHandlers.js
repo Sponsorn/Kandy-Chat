@@ -6,7 +6,9 @@ import { noteBanAttribution, mirrorUnban } from "../services/banSyncService.js";
 import {
   handleDiscordMessage,
   handleUnmuteButton,
-  UNMUTE_BUTTON_PREFIX
+  handleMuteButton,
+  UNMUTE_BUTTON_PREFIX,
+  MUTE_BUTTON_PREFIX
 } from "../services/spamGuardService.js";
 
 /**
@@ -416,6 +418,11 @@ async function handleUnbanInteraction(interaction, twitchAPIClient) {
 export async function handleInteraction(interaction, dependencies) {
   if (interaction.isButton() && interaction.customId.startsWith(UNMUTE_BUTTON_PREFIX)) {
     await handleUnmuteButton(interaction);
+    return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith(MUTE_BUTTON_PREFIX)) {
+    await handleMuteButton(interaction);
     return;
   }
 

@@ -1,5 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import botState from "../src/state/BotState.js";
+
+// Keep the user score file out of the tests
+vi.mock("../src/userScoreStore.js", () => ({
+  loadUserStats: vi.fn(async () => []),
+  saveUserStats: vi.fn(async () => {}),
+  saveUserStatsSync: vi.fn()
+}));
+
+import { hydrateUserStats, getUserStats } from "../src/services/userScoreService.js";
 import {
   DEFAULT_SPAM_GUARD_CONFIG,
   fingerprintMessage,
@@ -8,7 +17,10 @@ import {
   recordMessage,
   resetSpamGuardState,
   handleDiscordMessage,
-  UNMUTE_BUTTON_PREFIX
+  handleMuteButton,
+  recentContext,
+  UNMUTE_BUTTON_PREFIX,
+  MUTE_BUTTON_PREFIX
 } from "../src/services/spamGuardService.js";
 import { hasMessageContentIntent } from "../src/utils/discordIntents.js";
 
@@ -197,6 +209,7 @@ function makeMessage(guild, member, channelId, n) {
 describe("handleDiscordMessage", () => {
   beforeEach(() => {
     resetSpamGuardState();
+    hydrateUserStats([]);
     process.env.DISCORD_GUILD_ID = GUILD;
   });
 
@@ -272,5 +285,123 @@ describe("hasMessageContentIntent", () => {
 
   it("is null when the request fails", async () => {
     expect(await hasMessageContentIntent("t", reply({}, false))).toBeNull();
+  });
+});
+
+describe("recentContext", () => {
+  beforeEach(() => resetSpamGuardState());
+  const e = (channelId, fingerprint, timestamp) => ({
+    userId: "u",
+    channelId,
+    messageId: `${channelId}${timestamp}`,
+    fingerprint,
+    timestamp
+  });
+
+  it("counts other channels with the same content and recent channel hops", () => {
+    recordMessage(e("a", "x", 1000), config);
+    recordMessage(e("b", "y", 2000), config);
+    expect(recentContext(e("c", "x", 3000), config)).toEqual({
+      sameContentChannels: 1,
+      recentChannels: 2
+    });
+  });
+
+  it("does not count the channel the message is in", () => {
+    recordMessage(e("a", "x", 1000), config);
+    expect(recentContext(e("a", "x", 2000), config).sameContentChannels).toBe(0);
+  });
+});
+
+describe("risk score in handleDiscordMessage", () => {
+  const scoring = {
+    ...config,
+    alertChannelId: ALERT,
+    scoringEnabled: true,
+    scoreAlertThreshold: 60,
+    scoreAutoMute: false,
+    scoreMuteThreshold: 85
+  };
+
+  beforeEach(() => {
+    resetSpamGuardState();
+    hydrateUserStats([], 1_000_000);
+    process.env.DISCORD_GUILD_ID = GUILD;
+  });
+
+  it("alerts with a Mute button at the second channel, before the hard rule", async () => {
+    const { guild, alertChannel } = makeGuild();
+    const member = makeMember(guild);
+    botState.setSpamGuardConfig(scoring);
+
+    await handleDiscordMessage(makeMessage(guild, member, "c1", 1));
+    expect(alertChannel.send).not.toHaveBeenCalled();
+    await handleDiscordMessage(makeMessage(guild, member, "c2", 2));
+
+    expect(member.roles.add).not.toHaveBeenCalled();
+    expect(alertChannel.send).toHaveBeenCalledTimes(1);
+    const sent = alertChannel.send.mock.calls[0][0];
+    expect(sent.content).toMatch(/suspicious/);
+    expect(sent.content).toContain("Same content already posted in another channel");
+    expect(sent.components[0].components[0].data.custom_id).toBe(
+      `${MUTE_BUTTON_PREFIX}${member.id}`
+    );
+    expect(getUserStats(member.id).messages).toBe(2);
+  });
+
+  it("auto-mutes at the mute threshold", async () => {
+    const { guild, alertChannel } = makeGuild();
+    const member = makeMember(guild);
+    // Brand new account that just joined
+    member.user.createdTimestamp = 1_000_000;
+    member.joinedTimestamp = 1_000_000;
+    botState.setSpamGuardConfig({ ...scoring, scoreAutoMute: true });
+
+    await handleDiscordMessage(makeMessage(guild, member, "c1", 1));
+    await handleDiscordMessage(makeMessage(guild, member, "c2", 2));
+
+    expect(member.roles.add).toHaveBeenCalledWith(ROLE, expect.stringContaining("risk score"));
+    const last = alertChannel.send.mock.calls.at(-1)[0];
+    expect(last.content).toMatch(/added muted role/);
+    expect(getUserStats(member.id).flags).toBe(1);
+  });
+
+  it("stays quiet with the score switched off", async () => {
+    const { guild, alertChannel } = makeGuild();
+    const member = makeMember(guild);
+    botState.setSpamGuardConfig({ ...scoring, scoringEnabled: false });
+    await handleDiscordMessage(makeMessage(guild, member, "c1", 1));
+    await handleDiscordMessage(makeMessage(guild, member, "c2", 2));
+    expect(alertChannel.send).not.toHaveBeenCalled();
+    // ...but activity is still collected
+    expect(getUserStats(member.id).messages).toBe(2);
+  });
+});
+
+describe("handleMuteButton", () => {
+  it("mutes the member and swaps in the unmute button", async () => {
+    const { guild } = makeGuild();
+    const target = makeMember(guild);
+    const mod = { permissions: { has: () => true }, roles: { cache: new Map() } };
+    guild.members.fetch = vi.fn(async (id) => (id === "mod" ? mod : target));
+    botState.setSpamGuardConfig({ ...config });
+
+    const interaction = {
+      customId: `${MUTE_BUTTON_PREFIX}${target.id}`,
+      guild,
+      user: { id: "mod", username: "modname" },
+      message: { content: "alert" },
+      reply: vi.fn(),
+      update: vi.fn(async () => {})
+    };
+    await handleMuteButton(interaction);
+
+    expect(target.roles.add).toHaveBeenCalledWith(ROLE, expect.stringContaining("modname"));
+    const update = interaction.update.mock.calls[0][0];
+    expect(update.content).toContain("Muted by **modname**");
+    expect(update.components[0].components[0].data.custom_id).toBe(
+      `${UNMUTE_BUTTON_PREFIX}${target.id}`
+    );
+    expect(botState.modActions[0]).toMatchObject({ action: "mute", moderator: "modname" });
   });
 });
